@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Converter 3MF</title>
+<meta name="description" content="Prepara projetos 3MF do MakerWorld para as suas impressoras no OrcaSlicer.">
+<link rel="icon" type="image/svg+xml" href="icone.svg">
+<script src="tema.js"></script>
+<link rel="stylesheet" href="estilo.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header class="topo">
+  <span class="marca"><img src="icone.svg" width="34" height="34" alt="">Converter 3MF</span>
+  <nav>
+    <button type="button" class="discreto" id="abrirImpressoras" aria-label="Gerenciar impressoras"><span class="longo">Gerenciar&nbsp;</span><span class="curto">impressoras</span></button>
+    <button type="button" class="discreto icone" id="tema" aria-label="Alternar tema claro e escuro" title="Tema claro ou escuro">
+      <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 3a7 7 0 0 1 0 14z" fill="currentColor"/></svg>
+    </button>
+  </nav>
+</header>
+
+<main>
+  <section class="palco" aria-label="Projeto">
+    <canvas id="cena" tabindex="0" role="img" aria-label="Vista 3D da mesa. Arraste ou use as setas para girar."></canvas>
+    <img id="foto" alt="" hidden>
+    <div id="solte">
+      <h1 id="chamada">Solte o 3MF.<br>Ele sai pronto para a sua impressora.</h1>
+      <p>Projetos do MakerWorld, Bambu Studio ou OrcaSlicer.</p>
+      <button type="button" class="primario" id="escolher">Escolher arquivo 3MF</button>
+      <p id="erro" class="erro" role="alert" hidden></p>
+    </div>
+    <div id="topoPalco" hidden>
+      <div id="placas" class="placas" role="group" aria-label="Placa"></div>
+      <button type="button" class="vidro" id="trocar">Trocar arquivo</button>
+    </div>
+    <div id="lendo" class="lendo" role="status" hidden><span class="girando"></span><span id="lendoTexto"></span></div>
+    <div id="ficha" hidden></div>
+  </section>
+
+  <aside class="painel" aria-labelledby="tDestinos">
+    <h2 id="tDestinos">Para quais impressoras?</h2>
+    <div class="rolagem">
+      <div id="impressoras" class="grade"></div>
+      <div id="resultados" hidden></div>
+    </div>
+    <div class="final">
+      <label class="chave"><input type="checkbox" id="centralizar" checked><span class="trilho" aria-hidden="true"></span>Centralizar peças na mesa</label>
+      <button type="button" class="primario" id="converter" disabled>Converter</button>
+      <p id="situacao" role="status" aria-live="polite"></p>
+    </div>
+  </aside>
+  <input type="file" id="arquivo" accept=".3mf,model/3mf,application/octet-stream" hidden>
+</main>
+
+<dialog id="dialogo" aria-labelledby="tDialogo">
+  <div class="cab"><h2 id="tDialogo">Suas impressoras</h2><button type="button" class="discreto icone" id="fecharDialogo" aria-label="Fechar"><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15" stroke="currentColor" stroke-width="1.800" stroke-linecap="round"/></svg></button></div>
+  <div id="listaDialogo"></div>
+  <p id="avisoDialogo" class="recado" role="status" hidden></p>
+  <div class="acoes" id="acoesDialogo"></div>
+  <section class="ajuda">
+    <h3>Trazer do OrcaSlicer</h3>
+    <p>No Mac, dê dois cliques em <b>Sincronizar impressoras</b>, na pasta do conversor. Ele lê o Orca e atualiza esta lista.</p>
+    <p>Em qualquer computador, clique em <b>Escolher pasta do Orca</b> e selecione a pasta abaixo. No Mac, pressione <kbd>⌘</kbd> <kbd>⇧</kbd> <kbd>G</kbd> na janela e cole o caminho.</p>
+    <div class="caminho"><code id="caminho"></code><button type="button" class="discreto" id="copiar">Copiar</button></div>
+  </section>
+  <input type="file" id="pasta" webkitdirectory multiple hidden>
+  <input type="file" id="fabrica" webkitdirectory multiple hidden>
+</dialog>
+<div id="cortina" hidden><p>Solte para abrir o projeto</p></div>
+<noscript>Ative o JavaScript para usar o conversor.</noscript>
+</body>
+</html>

@@ -1,0 +1,13 @@
+{
+  "type": "machine",
+  "name": "Oficina A",
+  "from": "user",
+  "inherits": "Mesa didática",
+  "nozzle_diameter": [
+    "0.4"
+  ],
+  "machine_max_speed_x": [
+    "160",
+    "160"
+  ]
+}

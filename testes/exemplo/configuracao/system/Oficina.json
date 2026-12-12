@@ -1,0 +1,8 @@
+{
+  "machine_list": [
+    {
+      "name": "Mesa didática",
+      "sub_path": "machine/base.json"
+    }
+  ]
+}

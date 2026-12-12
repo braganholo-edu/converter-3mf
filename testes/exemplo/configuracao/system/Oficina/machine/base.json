@@ -1,0 +1,22 @@
+{
+  "type": "machine",
+  "name": "Mesa didática",
+  "from": "system",
+  "printer_model": "Mesa didática",
+  "nozzle_diameter": [
+    "0.4"
+  ],
+  "printable_area": [
+    "0x0",
+    "200x0",
+    "200x200",
+    "0x200"
+  ],
+  "printable_height": "200",
+  "machine_start_gcode": "; início didático\nG90",
+  "machine_end_gcode": "; fim didático\nM400",
+  "machine_max_speed_x": [
+    "180",
+    "180"
+  ]
+}
