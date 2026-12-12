@@ -3,7 +3,7 @@ const VS_PECA = `#version 300 es
 in vec3 p; uniform mat4 vp, m; out vec3 w;
 void main(){ vec4 q = m*vec4(p,1.); w = q.xyz; gl_Position = vp*q; }`;
 const FS_PECA = `#version 300 es
-precision highp float; in vec3 w; uniform vec3 cor, olho; uniform float erro; out vec4 o;
+precision highp float; in vec3 w; uniform vec3 cor, olho; uniform float erro, alfa; out vec4 o;
 void main(){
   vec3 n = normalize(cross(dFdx(w), dFdy(w))), v = normalize(olho - w);
   if (dot(n, v) < 0.) n = -n;
@@ -14,7 +14,7 @@ void main(){
   vec3 luz = vec3(.17,.19,.23) + (n.z*.5+.5)*vec3(.16,.17,.19) + chave*vec3(.98,.93,.86) + lado*vec3(.20,.17,.15);
   vec3 h = normalize(v + normalize(vec3(-.45,-.6,.9)));
   vec3 s = c*luz + pow(max(dot(n,h),0.),38.)*.10 + pow(1.-max(dot(n,v),0.),3.)*vec3(.10,.11,.13);
-  o = vec4(pow(s/(s*.22+.9), vec3(1./2.2)), 1.);
+  o = vec4(pow(s/(s*.22+.9), vec3(1./2.2)), 1.) * alfa;
 }`;
 const VS_LISA = `#version 300 es
 in vec3 p; uniform mat4 vp; void main(){ gl_Position = vp*vec4(p,1.); }`;
@@ -87,7 +87,7 @@ export class Cena {
     for (const [k, m] of malhas ?? []) this.buf.set(k, this.#enviar(m));
   }
 
-  // { mesa, itens: [{ malha, t, dx, dy, cor, ruim, contorno }], vazio }
+  // { mesa, itens: [{ malha, t, dx, dy, cor, ruim, contorno }], vazio, marcas: [{ pos, x, y, caixa }] }
   mostrar(d) {
     if (!d?.mesa || this.morta) { this.ultimo = d; return; }
     const antes = this.ultimo; this.ultimo = d;
@@ -123,6 +123,10 @@ export class Cena {
       else { plano(gl.TRIANGLES, leque(maior(7), .10), [0, 0, 0, .13]); plano(gl.TRIANGLES, leque(maior(3), .12), [0, 0, 0, .2]); }
     }
     this.itens = d.itens;
+    for (const x of this.marcas ?? []) this.#soltar(x.g);
+    this.marcas = (d.marcas ?? []).map(x => ({ ...x, g: this.#enviar({ pos: x.pos }) }));
+    const via = Boolean(antes?.marcas?.length), ve = this.marcas.length > 0;
+    if (via !== ve) this.alvo.el = ve ? .3 : .62;
     this.alto = d.vazio ? 110 : Math.max(20, ...d.itens.map(i => i.topo));
     if (antes?.mesa && Boolean(antes.vazio) !== Boolean(d.vazio)) Object.assign(this.alvo, { az: -.62, el: d.vazio ? .42 : .62 });
     this.#enquadrar();
@@ -133,6 +137,12 @@ export class Cena {
   #enquadrar() {
     const d = this.ultimo; if (!d?.mesa) return;
     const m = d.mesa, w = this.tela.clientWidth || 1, h = this.tela.clientHeight || 1, asp = w / h;
+    if (this.marcas?.length) { // chega perto das peças marcadas
+      const c = [Infinity, Infinity, -Infinity, -Infinity, 0];
+      for (const { x, y, caixa: k } of this.marcas) { c[0] = Math.min(c[0], x); c[1] = Math.min(c[1], y); c[2] = Math.max(c[2], x + k[3] - k[0]); c[3] = Math.max(c[3], y + k[4] - k[1]); c[4] = Math.max(c[4], k[5]); }
+      const raio = Math.max(Math.hypot(c[2] - c[0], c[3] - c[1], c[4]) / 2, 12);
+      return void Object.assign(this.alvo, { x: (c[0] + c[2]) / 2, y: (c[1] + c[3]) / 2, z: c[4] / 2, d: raio / Math.tan(.26) / Math.min(asp, .62) * 1.05, s: .14 });
+    }
     const raio = Math.hypot(m.l, m.p) / 2, baixa = d.vazio ? .6 : .72;
     const porLargura = raio / (Math.tan(.26) * asp) , porAltura = (raio * Math.sin(Math.max(this.alvo.el, .5)) + Math.min(this.alto, 260) * .5) / Math.tan(.26) / baixa;
     Object.assign(this.alvo, { x: (m.x0 + m.x1) / 2, y: (m.y0 + m.y1) / 2, z: Math.min(this.alto, 260) * .32, d: Math.max(porLargura, porAltura) * 1.04 + raio * .25, s: d.vazio ? (asp > 1.1 ? -.2 : -.34) : .1 });
@@ -177,11 +187,21 @@ export class Cena {
     }
     gl.depthMask(true);
     gl.useProgram(this.peca.p); gl.uniformMatrix4fv(this.peca.u.vp, false, vp); gl.uniform3fv(this.peca.u.olho, olho);
+    gl.uniform1f(this.peca.u.alfa, 1);
     const peca = (g, m, cor, erro) => { gl.uniformMatrix4fv(this.peca.u.m, false, m); gl.uniform3fv(this.peca.u.cor, cor); gl.uniform1f(this.peca.u.erro, erro); gl.bindVertexArray(g.vao); gl.drawElements(gl.TRIANGLES, g.n, gl.UNSIGNED_INT, 0); };
     if (this.ultimo.vazio) peca(this.enfeite, new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, alvo.x, alvo.y, 0, 1]), [1, .42, .16], 0);
-    for (const it of this.itens) {
+    const todas = clara => { for (const it of this.itens) {
       const g = this.buf.get(it.malha), t = it.t; if (!g) continue;
-      peca(g, new Float32Array([t[0], t[1], t[2], 0, t[3], t[4], t[5], 0, t[6], t[7], t[8], 0, t[9] + it.dx, t[10] + it.dy, t[11], 1]), rgb(it.cor), it.ruim ? 1 : 0);
+      peca(g, new Float32Array([t[0], t[1], t[2], 0, t[3], t[4], t[5], 0, t[6], t[7], t[8], 0, t[9] + it.dx, t[10] + it.dy, t[11], 1]), clara ?? rgb(it.cor), it.ruim ? 1 : 0);
+    } };
+    if (!this.marcas?.length) todas();
+    else {
+      // Só a casca da frente, translúcida. Depois as partes marcadas, vistas através dela.
+      gl.colorMask(false, false, false, false); todas();
+      gl.colorMask(true, true, true, true); gl.depthFunc(gl.LEQUAL); gl.uniform1f(this.peca.u.alfa, .3); todas([.78, .82, .88]);
+      gl.depthFunc(gl.LESS); gl.clear(gl.DEPTH_BUFFER_BIT); gl.uniform1f(this.peca.u.alfa, .95);
+      gl.uniform3fv(this.peca.u.cor, [1, .72, .1]); gl.uniform1f(this.peca.u.erro, 0);
+      for (const { g, x, y } of this.marcas) { gl.uniformMatrix4fv(this.peca.u.m, false, new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, 0, 1])); gl.bindVertexArray(g.vao); gl.drawArrays(gl.TRIANGLES, 0, g.n); }
     }
     gl.bindVertexArray(null);
     if (anda) this.pedir();

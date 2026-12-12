@@ -37,13 +37,15 @@
       <button type="button" class="vidro" id="trocar">Trocar arquivo</button>
     </div>
     <div id="lendo" class="lendo" role="status" hidden><span class="girando"></span><span id="lendoTexto"></span></div>
+    <div id="legenda" role="status" hidden><i></i><span id="textoLegenda"></span><button id="fecharLegenda" type="button">Fechar</button></div>
     <div id="ficha" hidden></div>
   </section>
 
   <aside class="painel" aria-labelledby="tDestinos">
-    <h2 id="tDestinos">Para quais impressoras?</h2>
     <div class="rolagem">
+      <h2 id="tDestinos">Para quais impressoras?</h2>
       <div id="impressoras" class="grade"></div>
+      <section id="sugestoes" aria-labelledby="tSugestoes" hidden></section>
       <div id="resultados" hidden></div>
     </div>
     <div class="final">

@@ -1,13 +1,14 @@
 import { mesa, posicionar } from "./motor/posicao.js";
 import { interessa } from "./motor/perfis.js";
 import { Cena } from "./cena.js";
+import { antesEDepois, desenhoDoJeito } from "./desenhos.js";
 
 const $ = id => document.getElementById(id);
 const SVG = "http://www.w3.org/2000/svg";
 const E = {
   impressoras: [], marcadas: new Set(guardado("marcadas") ?? []),
   arquivo: null, resumo: null, geo: null, placa: 0, resultados: new Map(), zip: null, gerando: null, erro: null, malhas: null,
-  foco: guardado("foco"),
+  foco: guardado("foco"), sugestoes: null, aceitas: new Set(), mostrando: null, objetivo: null,
 };
 let urls = [], imagens = [], motor = null, cena = null;
 try { cena = new Cena($("cena")); } catch (e) { console.warn("Sem vista 3D:", e.message); $("cena").hidden = true; }
@@ -78,6 +79,7 @@ function aplicarImpressoras(lista) {
   const nomes = new Set(E.impressoras.map(r => r.name));
   if (nomes.size) E.marcadas = new Set([...E.marcadas].filter(n => nomes.has(n)));
   desenharTudo();
+  buscarSugestoes();
 }
 async function salvarImpressoras(profiles) {
   try {
@@ -100,7 +102,8 @@ async function abrir(arquivo) {
   if (!arquivo || E.gerando) return;
   limparResultados();
   imagens.forEach(u => u && URL.revokeObjectURL(u)); imagens = [];
-  Object.assign(E, { arquivo, resumo: null, geo: null, placa: 0, erro: null, leitura: null, malhas: null });
+  Object.assign(E, { arquivo, resumo: null, geo: null, placa: 0, erro: null, leitura: null, malhas: null, sugestoes: null, mostrando: null, objetivo: null });
+  E.aceitas.clear();
   cena?.carregar(null);
   if (!/\.3mf$/i.test(arquivo.name)) {
     Object.assign(E, { arquivo: null, erro: `“${arquivo.name}” não é um arquivo .3mf.` });
@@ -128,6 +131,37 @@ async function abrir(arquivo) {
     Object.assign(E, { arquivo: null, resumo: null, geo: null, erro: e.message });
   }
   desenharTudo();
+  buscarSugestoes();
+}
+const paraMotor = l => l.map(({ name, parent, fields, overrides }) => ({ name, parent, fields, overrides }));
+async function buscarSugestoes() {
+  if (!E.geo || !E.impressoras.length) return;
+  const vez = motor, geo = E.geo, pedido = E.pedido = (E.pedido ?? 0) + 1;
+  let s = null;
+  try { s = new Map(await vez.pedir("sugerir", { impressoras: paraMotor(E.impressoras), aceitas: [...E.aceitas] })); } catch (e) { console.error(e); }
+  if (vez !== motor || geo !== E.geo || pedido !== E.pedido) return;
+  E.sugestoes = s;
+  desenharSugestoes(); desenharBarra();
+}
+// Junta o que é igual em mais de uma impressora marcada.
+function sugestoesVisiveis() {
+  const juntas = new Map(), marcadas = E.impressoras.filter(r => E.marcadas.has(r.name)).map(r => r.name);
+  for (const nome of marcadas) for (const s of E.sugestoes?.get(nome)?.sugestoes ?? []) {
+    const k = s.id + JSON.stringify(s.linhas);
+    if (!juntas.has(k)) juntas.set(k, { ...s, para: [] });
+    juntas.get(k).para.push(nome);
+  }
+  return { lista: [...juntas.values()].sort((a, b) => (a.grau === "opcional") - (b.grau === "opcional")), marcadas };
+}
+// Cada jeito de imprimir, com as impressoras marcadas em que a mudança é a mesma.
+function jeitosVisiveis() {
+  const jeitos = new Map();
+  for (const nome of E.impressoras.filter(r => E.marcadas.has(r.name)).map(r => r.name)) for (const j of E.sugestoes?.get(nome)?.jeitos ?? []) {
+    if (!jeitos.has(j.id)) jeitos.set(j.id, []);
+    const g = jeitos.get(j.id), igual = g.find(x => JSON.stringify(x.linhas) === JSON.stringify(j.linhas));
+    igual ? igual.para.push(nome) : g.push({ ...j, para: [nome] });
+  }
+  return jeitos;
 }
 async function converter() {
   const escolhidas = E.impressoras.filter(r => E.marcadas.has(r.name));
@@ -138,7 +172,7 @@ async function converter() {
   try {
     const zip = await motor.pedir("converter", {
       centralizar: $("centralizar").checked,
-      impressoras: escolhidas.map(({ name, parent, fields, overrides }) => ({ name, parent, fields, overrides })),
+      impressoras: paraMotor(escolhidas), aceitas: [...E.aceitas], objetivo: E.objetivo,
     }, a => {
       if (a.gerando) E.gerando = a.gerando;
       else { if (a.blob) { a.url = URL.createObjectURL(a.blob); urls.push(a.url); } E.resultados.set(a.pronto, a); }
@@ -159,7 +193,7 @@ function baixarTudo() {
 }
 
 /* ---------- telas ---------- */
-function desenharTudo() { desenharProjeto(); desenharPlacas(); desenharImpressoras(); desenharCena(); desenharResultados(); desenharBarra(); }
+function desenharTudo() { desenharProjeto(); desenharPlacas(); desenharImpressoras(); desenharCena(); desenharSugestoes(); desenharResultados(); desenharBarra(); }
 
 const emFoco = () => E.impressoras.find(r => r.name === E.foco) ?? E.impressoras.find(r => E.marcadas.has(r.name)) ?? E.impressoras[0];
 const encaixe = r => E.geo && posicionar(E.geo, r.mesa, $("centralizar").checked);
@@ -178,7 +212,16 @@ function desenharCena() {
     malha: f.malha, t: f.t, dx: placa.dx, dy: placa.dy, contorno: f.contorno, topo: f.limites[5],
     cor: corDe(E.resumo.filamentos[f.extrusor - 1]?.cor ?? ""), ruim: s !== "ok", alta: s === "alta",
   });
-  cena.mostrar({ mesa: r?.mesa ?? mesa(PADRAO), itens, vazio: !E.geo });
+  // A sugestão em exibição pinta a parte afetada e deixa o resto translúcido.
+  const s = E.mostrando && [...sugestoesVisiveis().lista, ...(jeitosVisiveis().get(E.objetivo) ?? [])].find(x => x.id === E.mostrando && x.mostra), marcas = [];
+  if (!s) E.mostrando = null;
+  else for (const [i, j] of s.mostra.quais) {
+    const peca = i === E.placa && E.geo.placas[i].pecas[j];
+    if (peca && placa) marcas.push({ pos: peca.medidas.marcas[s.mostra.parte], x: peca.limites[0] + placa.dx, y: peca.limites[1] + placa.dy, caixa: peca.limites });
+  }
+  $("legenda").hidden = !marcas.length;
+  if (marcas.length) $("textoLegenda").textContent = s.mostra.legenda;
+  cena.mostrar({ mesa: r?.mesa ?? mesa(PADRAO), itens, vazio: !E.geo, marcas });
 }
 
 function desenharProjeto() {
@@ -257,7 +300,7 @@ function desenharImpressoras() {
     const caixa = el("input", { type: "checkbox", value: r.name, checked: E.marcadas.has(r.name), disabled: Boolean(E.gerando), onchange: e => {
       e.target.checked ? E.marcadas.add(r.name) : E.marcadas.delete(r.name);
       E.foco = r.name; guardar("foco", r.name); guardar("marcadas", [...E.marcadas]);
-      desenharImpressoras(); desenharCena(); desenharBarra();
+      desenharImpressoras(); desenharCena(); desenharSugestoes(); desenharBarra();
     } });
     return el("label", { className: "maq" + (r.name === atual && E.geo ? " atual" : "") }, caixa,
       el("span", { className: "visto" }, icone(VISTO)),
@@ -269,6 +312,89 @@ function desenharImpressoras() {
         : v && el("span", { className: "veredito " + v[0] }, icone(v[0] === "cabe" ? VISTO : ALERTA), v[1]));
   }));
   if (foco) [...grade.querySelectorAll("input")].find(i => i.value === foco)?.focus({ preventScroll: true });
+}
+
+function mostrarNaPeca(s) {
+  E.mostrando = s && E.mostrando !== s.id ? s.id : null;
+  if (E.mostrando && !s.mostra.quais.some(([i]) => i === E.placa)) { E.placa = s.mostra.quais[0][0]; desenharPlacas(); }
+  desenharCena(); desenharSugestoes();
+  // No celular a peça fica acima da lista.
+  if (E.mostrando && innerWidth <= 900) $("cena").scrollIntoView({ block: "start", behavior: suave() });
+}
+const suave = () => matchMedia("(prefers-reduced-motion:reduce)").matches ? "auto" : "smooth";
+
+function botaoVer(s) {
+  if (!cena || !s.mostra?.quais.length) return null;
+  const vendo = E.mostrando === s.id, b = el("button", { type: "button", className: "ver", "aria-pressed": String(vendo), onclick: () => mostrarNaPeca(s) }, vendo ? "Parar de mostrar" : "Mostrar na peça");
+  b.dataset.foco = "ver " + s.id;
+  return b;
+}
+
+function cartao(s, marcadas, aberto) {
+  const chave = s.id + s.para.join(), quadros = antesEDepois(s.desenho);
+  const selo = [s.grau === "opcional" ? "Opcional" : "Recomendada", s.para.length < marcadas.length && `só para ${nomesDe(s.para)}`].filter(Boolean).join(", ");
+  const d = el("details", { open: aberto(chave) }, el("summary", {}, "Ver os ajustes no Orca"),
+    el("ul", { className: "mudancas" }, s.linhas.map(linhaDeMudanca)),
+    s.proprias > 0 && el("p", {}, notaDoAutor(s.proprias)));
+  d.dataset.id = chave;
+  const caixa = el("input", { type: "checkbox", value: s.id, checked: E.aceitas.has(s.id), disabled: Boolean(E.gerando), onchange: e => {
+    e.target.checked ? E.aceitas.add(s.id) : E.aceitas.delete(s.id);
+    limparResultados(); desenharImpressoras(); desenharSugestoes(); desenharResultados(); desenharBarra();
+    buscarSugestoes(); // o jeito de imprimir parte das sugestões aceitas
+  } });
+  caixa.dataset.foco = "marcar " + s.id;
+  const ver = botaoVer(s);
+  return el("li", {}, el("label", {}, caixa, el("span", {}, el("strong", {}, s.titulo), el("small", {}, selo))),
+    el("p", { className: "ganho" }, s.ganho),
+    quadros && el("div", { className: "quadros" }, quadros.map((q, i) => el("figure", {}, q.desenho, el("figcaption", {}, el("span", {}, i ? "Com a sugestão" : "Como veio"), el("b", {}, q.legenda))))),
+    el("dl", {}, el("dt", {}, "Em troca"), el("dd", {}, s.custo), el("dt", {}, "Por que apareceu"), el("dd", {}, s.motivo)), ver, d);
+}
+
+const nomesDe = l => new Intl.ListFormat("pt-BR").format(l);
+function seletorDeJeito(aberto) {
+  const jeitos = jeitosVisiveis();
+  if (!jeitos.size) return [];
+  const util = id => jeitos.get(id)?.filter(j => j.linhas.length) ?? [];
+  if (E.objetivo && !util(E.objetivo).length) E.objetivo = null;
+  const opcao = (id, titulo, sub, desligado) => {
+    const i = el("input", { type: "radio", name: "jeito", value: id ?? "", checked: E.objetivo === id, disabled: desligado || Boolean(E.gerando), onchange: () => {
+      const pintado = Boolean(E.mostrando); E.objetivo = id; E.mostrando = null; limparResultados(); desenharImpressoras(); if (pintado) desenharCena(); desenharSugestoes(); desenharResultados(); desenharBarra();
+    } });
+    i.dataset.foco = "jeito " + id;
+    return el("label", { className: "jeito" + (desligado ? " desligado" : "") }, i, desenhoDoJeito(id ?? "autor"), el("strong", {}, titulo), el("small", {}, sub));
+  };
+  const escolhido = E.objetivo ? jeitos.get(E.objetivo) : [];
+  return [el("h3", {}, "Como você quer imprimir?"),
+    el("div", { className: "jeitos", role: "radiogroup", "aria-label": "Como você quer imprimir?" }, opcao(null, "Como o autor fez", "Sem mudanças", false),
+      [...jeitos].map(([id, g]) => { const u = util(id), tempos = [...new Set(u.map(j => j.tempo))]; return opcao(id, g[0].titulo, !u.length ? g[0].nada : tempos.length > 1 ? "O tempo varia por impressora" : tempos[0], !u.length); })),
+    ...escolhido.map((j, i) => {
+      const onde = escolhido.length > 1 && el("p", { className: "onde" }, nomesDe(j.para));
+      if (!j.linhas.length) return el("div", { className: "resumo" }, onde, el("p", {}, `Nada muda. ${j.nada}`));
+      const chave = "jeito" + j.id + j.para.join(), d = el("details", { open: aberto(chave) }, el("summary", {}, "Ver os ajustes no Orca"),
+        el("ul", { className: "mudancas" }, j.linhas.map(linhaDeMudanca)), j.proprias > 0 && el("p", {}, notaDoAutor(j.proprias)));
+      d.dataset.id = chave;
+      return el("div", { className: "resumo" }, onde, el("p", { className: "ganho" }, j.resumo),
+        el("ul", { className: "placar" }, Object.entries(j.efeito).map(([n, [v, s]]) => el("li", { className: s > 0 ? "bom" : s < 0 ? "custo" : "" }, el("span", {}, n), el("b", {}, v)))),
+        el("h4", {}, "O que muda"), el("ul", { className: "pontos" }, j.ganhos.map(x => el("li", {}, x))),
+        el("h4", {}, "Em troca"), el("ul", { className: "pontos" }, j.custos.map(x => el("li", {}, x))),
+        el("p", { className: "explica" }, `${j.quando} O tempo e o peso são estimativas para esta peça. O valor exato aparece no Orca depois de fatiar.`), !i && botaoVer(j), d);
+    })];
+}
+const linhaDeMudanca = ([n, a, b]) => el("li", {}, el("span", {}, n), el("span", {}, el("s", {}, a), el("span", { className: "some" }, " muda para "), el("b", {}, b)));
+const notaDoAutor = n => `${plural(n, "peça tem", "peças têm")} ajuste próprio do autor, que continua valendo.`;
+
+function desenharSugestoes() {
+  const caixa = $("sugestoes"), { lista, marcadas } = sugestoesVisiveis();
+  caixa.hidden = !E.geo || !E.sugestoes || !marcadas.length;
+  if (caixa.hidden) return caixa.replaceChildren();
+  const foco = caixa.contains(document.activeElement) ? document.activeElement.dataset.foco : null;
+  const abertos = new Set([...caixa.querySelectorAll("details[open]")].map(d => d.dataset.id));
+  const aberto = c => abertos.has(c);
+  caixa.replaceChildren(...seletorDeJeito(aberto), el("h3", { id: "tSugestoes" }, "Sugestões para este projeto"), ...(lista.length ? [
+    el("p", { className: "explica" }, "Marque só o que quiser. Os desenhos são ilustrativos."),
+    el("ul", {}, lista.map(s => cartao(s, marcadas, aberto))),
+  ] : [el("p", { className: "explica" }, "Analisei suporte, bico e aderência e não achei nada que valha mudar.")]));
+  if (foco) [...caixa.querySelectorAll("[data-foco]")].find(i => i.dataset.foco === foco)?.focus({ preventScroll: true });
 }
 
 function desenharResultados() {
@@ -298,7 +424,23 @@ function desenharBarra() {
     : !E.arquivo ? "Escolha um arquivo 3MF para começar."
     : !n ? "Marque uma ou mais impressoras."
     : "O arquivo original não é alterado.";
+  if (!E.geo || !n || !E.sugestoes || E.gerando || E.resultados.size) return;
+  const quantas = sugestoesVisiveis().lista.length, aceitas = sugestoesVisiveis().lista.filter(x => E.aceitas.has(x.id)).length;
+  const jeito = E.objetivo && jeitosVisiveis().get(E.objetivo)?.[0].titulo;
+  s.replaceChildren(el("button", { type: "button", className: "atalho", onclick: () => {
+    $("sugestoes").scrollIntoView({ block: "start", behavior: suave() });
+    $("sugestoes").querySelector("input:checked,input")?.focus({ preventScroll: true });
+  } }, [jeito ? `Jeito: ${jeito.toLowerCase()}` : aceitas ? "Como o autor fez" : "Escolher o jeito de imprimir", aceitas ? `com ${plural(aceitas, "sugestão", "sugestões")}` : !jeito && quantas ? `e ver ${plural(quantas, "sugestão", "sugestões")}` : null].filter(Boolean).join(aceitas ? ", " : " ")));
 }
+
+$("fecharLegenda").onclick = () => {
+  const foco = "ver " + E.mostrando;
+  mostrarNaPeca(null);
+  // Volta para a sugestão que estava aberta.
+  const b = [...document.querySelectorAll("[data-foco]")].find(x => x.dataset.foco === foco);
+  b?.focus({ preventScroll: true });
+  if (innerWidth <= 900) b?.scrollIntoView({ block: "center", behavior: suave() });
+};
 
 /* ---------- janela de impressoras ---------- */
 let importadas = null, pasta = null;

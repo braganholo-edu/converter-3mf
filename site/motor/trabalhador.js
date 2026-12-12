@@ -1,7 +1,7 @@
 // Roda o motor fora da tela, para a página nunca travar.
 import { ErroDeProjeto, EscritorZip } from "./zip.js";
 import { Esquema, importar } from "./perfis.js";
-import { abrirProjeto, medir, resumo, geometriaPublica, converter } from "./projeto.js";
+import { abrirProjeto, medir, resumo, geometriaPublica, converter, sugestoes } from "./projeto.js";
 
 let esquema, projeto;
 const pegarEsquema = () => esquema ??= fetch(new URL("./esquema.json", import.meta.url)).then(r => r.json()).then(j => new Esquema(j)).catch(e => { esquema = null; throw e; });
@@ -17,12 +17,16 @@ const acoes = {
     avisar({ malhas }, [...new Set([...malhas.values()].flatMap(m => [m.pos.buffer, m.idx.buffer]))]);
     return geometriaPublica(projeto);
   },
-  async converter({ impressoras, centralizar }, avisar) {
+  async sugerir({ impressoras, aceitas }) {
+    const esq = await pegarEsquema();
+    return impressoras.map(r => { try { return [r.name, sugestoes(projeto, r, esq, aceitas)]; } catch (e) { console.error(e); return [r.name, { sugestoes: [], jeitos: [] }]; } });
+  },
+  async converter({ impressoras, centralizar, aceitas, objetivo }, avisar) {
     const esq = await pegarEsquema(), prontos = [], nomes = new Set();
     for (const reg of impressoras) {
       avisar({ gerando: reg.name });
       try {
-        const r = await converter(projeto, reg, esq, { centralizar });
+        const r = await converter(projeto, reg, esq, { centralizar, aceitas, objetivo });
         for (let i = 2, base = r.nome; nomes.has(r.nome.toLowerCase()); i++) r.nome = base.replace(/\.3mf$/, ` (${i}).3mf`);
         nomes.add(r.nome.toLowerCase());
         prontos.push(r);

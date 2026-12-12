@@ -9,6 +9,7 @@
 - [Como ajuda a comunidade](#como-ajuda-a-comunidade)
 - [Instalar](#instalar)
 - [Usar](#usar)
+- [Como você quer imprimir?](#como-você-quer-imprimir)
 - [O que muda e o que não muda](#o-que-muda-e-o-que-não-muda)
 - [Problemas comuns](#problemas-comuns)
 - [Privacidade e segurança](#privacidade-e-segurança)
@@ -33,6 +34,7 @@ Além disso:
 - Mostra as peças em 3D sobre a mesa e avisa se elas cabem em cada impressora.
 - Centraliza as peças na mesa nova e desvia da área proibida.
 - Converte para várias impressoras de uma vez.
+- Analisa as peças e oferece três jeitos de imprimir, além de sugestões de ajuste, se você quiser.
 - Lê as impressoras do seu Orca, com foto. Com a atualização automática, as novas aparecem sozinhas.
 - Funciona no computador e no celular, em tema claro e escuro.
 
@@ -129,10 +131,26 @@ Se você não configurou o endereço fácil, o primeiro comando avisa que `conve
 1. No MakerWorld, baixe o **3MF** do perfil de impressão. STL e 3MF só com a peça não trazem os ajustes.
 2. Solte o arquivo na página.
 3. Marque as impressoras. Cada cartão diz se as peças cabem.
-4. Clique em **Converter**. Uma impressora baixa um 3MF. Várias baixam um ZIP.
-5. Abra no Orca, escolha os seus filamentos, fatie e **confira antes de imprimir**.
+4. Se quiser, escolha **como imprimir** e marque as sugestões.
+5. Clique em **Converter**. Uma impressora baixa um 3MF. Várias baixam um ZIP.
+6. Abra no Orca, escolha os seus filamentos, fatie e **confira antes de imprimir**.
 
 Os ajustes foram testados pelo autor na impressora dele. Velocidade, temperatura e altura de camada podem precisar de acerto na sua, principalmente com outro tamanho de bico.
+
+## Como você quer imprimir?
+
+Opcional. Sem escolher nada, a cópia sai com os ajustes do autor.
+
+| Jeito | O que faz | Em troca |
+|---|---|---|
+| **Como o autor fez** | Não muda nada | |
+| **Mais bonito** | Afina a camada, só nas alturas com curva quando o Orca permite, e faz a parede de fora mais devagar | Demora mais |
+| **Mais rápido** | Usa camadas mais altas | Os degraus aparecem mais nas curvas |
+| **Mais resistente** | Aumenta paredes e preenchimento | Gasta mais filamento e tempo |
+
+O conversor mede o formato das peças e mostra, antes de converter, o que muda, o que se ganha e o que se perde. **Mostrar na peça** pinta no modelo em 3D as partes afetadas. Abaixo dos jeitos podem aparecer sugestões para aquele projeto, sempre desmarcadas.
+
+Esses ajustes mexem só na impressão, nunca na impressora. Tempo e peso são estimativas, comparadas com o fatiamento do Orca em alguns projetos. O valor exato aparece no Orca depois de fatiar. O ganho de acabamento e de resistência ainda não foi medido em peças impressas.
 
 ## O que muda e o que não muda
 
@@ -144,7 +162,7 @@ Os ajustes foram testados pelo autor na impressora dele. Velocidade, temperatura
 
 **Nada da sua impressora é alterado.** Se algum valor fosse mudar, a conversão para com um erro. Só o endereço e os dados de conexão da impressora ficam fora da cópia, por segurança.
 
-Alguns acertos são necessários no que vem do arquivo:
+Os ajustes de impressão são os do autor, a não ser que você escolha outro jeito de imprimir ou marque uma sugestão. Fora isso, alguns acertos são necessários no que vem do arquivo:
 
 - Opções com nome próprio do Bambu Studio são traduzidas para o nome usado no Orca.
 - A expansão automática do raft, que o Orca não aceita, vira 2 mm.
@@ -175,8 +193,9 @@ Alguns acertos são necessários no que vem do arquivo:
 2. **Reescrita.** O motor, que usava Python dentro do navegador, foi refeito em JavaScript. A tela ganhou a mesa em 3D e as fotos das impressoras.
 3. **Raspberry Pi.** O conversor passou a ficar disponível para toda a casa, sem mexer no que já estava instalado.
 4. **A regra principal.** Nos primeiros testes, alguns valores da impressora chegavam diferentes ao Orca. Havia duas causas: o programa lia a pasta de um Orca antigo, e nomes antigos de opções eram convertidos pelo Orca ao abrir o projeto. As duas foram corrigidas, e entrou a trava que impede qualquer alteração.
+5. **Jeitos de imprimir.** O conversor passou a analisar as peças e a sugerir ajustes, conferidos fatiando projetos reais no Orca.
 
-Na conferência final, 271 cópias geradas a partir de projetos reais foram comparadas com as predefinições do Orca: 24.162 valores da impressora, nenhum diferente. Isso confirma a configuração, não a qualidade de cada impressão. Os testes usaram quatro predefinições: Creality K2 Plus com bicos 0,4 e 0,6, Anycubic Kobra X e QIDI Q2. Outras impressoras devem funcionar, mas ainda não foram testadas.
+Na conferência da versão inicial, 271 cópias geradas a partir de projetos reais foram comparadas com as predefinições do Orca: 24.162 valores da impressora, nenhum diferente. Isso confirma a configuração, não a qualidade de cada impressão. Os testes usaram quatro predefinições: Creality K2 Plus com bicos 0,4 e 0,6, Anycubic Kobra X e QIDI Q2. Outras impressoras devem funcionar, mas ainda não foram testadas.
 
 A versão atual foi escrita com o Claude, da Anthropic, a partir dos pedidos, testes e correções do autor.
 

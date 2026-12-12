@@ -27,10 +27,13 @@ Para remover:
 
 1. Solte o 3MF na página.
 2. Marque as impressoras. Cada foto diz se as peças cabem, e a mesa em 3D gira ao arrastar.
-3. Clique em Converter. Uma impressora baixa um 3MF. Várias baixam um ZIP.
-4. Abra no Orca, escolha os seus filamentos e fatie.
+3. Se quiser, escolha como imprimir (mais bonito, mais rápido ou mais resistente) e marque as sugestões. Sem escolher nada, vale o que o autor fez.
+4. Clique em Converter. Uma impressora baixa um 3MF. Várias baixam um ZIP.
+5. Abra no Orca, escolha os seus filamentos e fatie.
 
 **Centralizar peças na mesa** reposiciona cada placa na mesa nova e desvia da área proibida. Desligado, as peças ficam na coordenada original.
+
+**Como você quer imprimir?** muda só ajustes de impressão, nunca a impressora. O conversor mede o formato das peças para decidir e estimar. Tempo e peso são estimativas: o valor exato aparece no Orca depois de fatiar.
 
 ## Impressoras novas
 

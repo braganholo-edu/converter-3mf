@@ -54,7 +54,7 @@ class Malha {
       soma[k * 3] += d[i]; soma[k * 3 + 1] += d[i + 1]; soma[k * 3 + 2] += d[i + 2];
     }
     this.pos = Float32Array.from(soma, (s, i) => s / conta[(i / 3) | 0]);
-    this.mapa = mapa; this.limite = n;
+    this.mapa = mapa; this.limite = n; this.passo = passo;
   }
   somar(a, b, c) {
     if (a >= this.limite || b >= this.limite || c >= this.limite) return;
@@ -121,8 +121,8 @@ async function varrer(fluxo, { vertice, triangulo, marca, texto }) {
         if (achou !== 3) throw new ErroDeProjeto("A geometria do projeto está danificada.");
         vertice(xyz[0], xyz[1], xyz[2]);
       } else if (c === 116 && b[i + 9] <= 32) { // <triangle v1= v2= v3=
-        let v1 = -1, v2 = -1, v3 = -1;
-        for (let p = i + 10, achou = 0; p < f && achou < 3;) {
+        let v1 = -1, v2 = -1, v3 = -1, p = i + 10;
+        for (let achou = 0; p < f && achou < 3;) {
           if (b[p] === 118 && b[p + 2] === 61 && b[p - 1] <= 32) {
             const q = b[p + 1]; let v = 0, k = p + 4;
             while (b[k] >= 48 && b[k] <= 57) v = v * 10 + b[k++] - 48;
@@ -130,7 +130,10 @@ async function varrer(fluxo, { vertice, triangulo, marca, texto }) {
             achou++; p = k + 1;
           } else p++;
         }
-        if (v1 >= 0 && v2 >= 0 && v3 >= 0) triangulo(v1, v2, v3);
+        // Pintura de cor: paint_color no Bambu e no Orca, mmu_segmentation no Prusa.
+        let cor = false;
+        for (; p + 7 < f && !cor; p++) cor = (b[p] === 112 && b[p + 4] === 116 && b[p + 5] === 95 && b[p + 6] === 99) || (b[p] === 109 && b[p + 1] === 109 && b[p + 2] === 117 && b[p + 3] === 95);
+        if (v1 >= 0 && v2 >= 0 && v3 >= 0) triangulo(v1, v2, v3, cor);
       } else {
         if (c !== 63 && c !== 33) marca(utf8.decode(b.subarray(i, f + 1)), base + i, f + 1 - i, () => utf8.decode(b.subarray(usado, i)));
       }
@@ -146,7 +149,7 @@ async function lerModelo(zip, caminho, m, detalhe) {
   await varrer(await zip.fluxo(caminho), {
     texto: { ativo: () => campo !== null },
     vertice(x, y, z) { objeto?.pontos.somar(x, y, z); },
-    triangulo(a, b, c) { if (objeto) (objeto.malha ??= new Malha(objeto.pontos, detalhe)).somar(a, b, c); },
+    triangulo(a, b, c, cor) { if (cor && objeto) objeto.pintado = true; if (objeto) (objeto.malha ??= new Malha(objeto.pontos, detalhe)).somar(a, b, c); },
     marca(t, pos, tam, antes) {
       const fecha = t[1] === "/";
       const nome = local(t.slice(fecha ? 2 : 1).match(/^[^\s\/>]+/)[0]);
@@ -248,9 +251,9 @@ export async function lerGeometria(zip, ajustes, aviso = () => {}, detalhe = 128
         const k = chave + "|" + t.slice(0, 9).join(" ");
         if (!memoria.has(k)) memoria.set(k, projetar(o.pontos, t));
         const { limites: l, contorno } = memoria.get(k), [dx, dy, dz] = t.slice(9);
-        if (o.malha?.n && !malhas.has(chave)) malhas.set(chave, { pos: o.malha.pos, idx: o.malha.idx.slice(0, o.malha.n) });
+        if (o.malha?.n && !malhas.has(chave)) malhas.set(chave, { pos: o.malha.pos, idx: o.malha.idx.slice(0, o.malha.n), passo: o.malha.passo ?? 0 });
         item.formas.push({
-          malha: chave, t,
+          malha: chave, t, pintada: Boolean(o.pintado),
           extrusor: Number(parte?.extrusor) || Number(ajuste?.extrusor) || 1,
           limites: [l[0] + dx, l[1] + dy, l[2] + dz, l[3] + dx, l[4] + dy, l[5] + dz],
           contorno: contorno.map(([x, y]) => [x + dx, y + dy]),

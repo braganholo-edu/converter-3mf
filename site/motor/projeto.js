@@ -4,9 +4,13 @@ import { arvore, todos, filhos, metadados, comAtributo, editar } from "./xml.js"
 import { lerGeometria, RAIZ } from "./geometria.js";
 import { mesa, origem, posicionar, deslocamento } from "./posicao.js";
 import { privado, restaurar } from "./perfis.js";
+import { analisarPeca } from "./analise.js";
+import { sugerir } from "./sugestoes.js";
+import { objetivos } from "./objetivos.js";
 
 const PROJETO = "Metadata/project_settings.config";
 const MODELO = "Metadata/model_settings.config";
+const CAMADAS = "Metadata/layer_heights_profile.txt";
 const POR_CAMADA = "Metadata/custom_gcode_per_layer.xml";
 const VERSAO_ORCA = "2.5.3";
 const DA_MAQUINA = /^(ams_|machine_|printer_|extruder_nozzle_|default_ams_|extruder_ams_|nozzle_volume_type$|nozzle_hrc$|bed_heat_soak_area$|default_wipe_tower_pos$|physical_extruder_|aux_fan_(standard_side|independent_control)|has_filament_switcher$|gcode_add_line_number$|handle_hotend_as_extruder$)/;
@@ -75,7 +79,7 @@ export async function abrirProjeto(arquivo) {
   for (const o of filhos(raiz, "object")) {
     const d = metadados(o);
     ajustes.set(o.at.id, {
-      nome: d.name || "Objeto " + o.at.id, extrusor: d.extruder,
+      nome: d.name || "Objeto " + o.at.id, extrusor: d.extruder, proprios: new Set(Object.keys(d)),
       partes: new Map(filhos(o, "part").map(p => [p.at.id, { tipo: p.at.subtype, extrusor: metadados(p).extruder }])),
     });
   }
@@ -98,11 +102,19 @@ export async function medir(p, aviso, detalhe) {
     it.placa = placa;
     const [ox, oy] = origem(p, placa);
     const formas = it.formas.map(f => ({
-      extrusor: f.extrusor, malha: f.malha, t: [...f.t.slice(0, 9), f.t[9] - ox, f.t[10] - oy, f.t[11]], contorno: f.contorno.map(([x, y]) => [x - ox, y - oy]),
+      extrusor: f.extrusor, pintada: f.pintada, malha: f.malha, t: [...f.t.slice(0, 9), f.t[9] - ox, f.t[10] - oy, f.t[11]], contorno: f.contorno.map(([x, y]) => [x - ox, y - oy]),
       limites: [f.limites[0] - ox, f.limites[1] - oy, f.limites[2], f.limites[3] - ox, f.limites[4] - oy, f.limites[5]],
     }));
     const limites = [0, 1, 2].map(i => Math.min(...formas.map(f => f.limites[i]))).concat([3, 4, 5].map(i => Math.max(...formas.map(f => f.limites[i]))));
-    p.placas[placa].pecas.push({ nome: it.nome, imprimivel: it.imprimivel, formas, limites });
+    p.placas[placa].pecas.push({ nome: it.nome, objeto: it.objeto, imprimivel: it.imprimivel, formas, limites });
+  }
+  // Cópias iguais, só deslocadas, são medidas uma vez.
+  const vistas = new Map();
+  for (const placa of p.placas) for (const peca of placa.pecas) {
+    if (!peca.imprimivel) continue;
+    const k = peca.objeto + "|" + peca.formas.map(f => f.malha + f.t.slice(0, 9)).join("|");
+    if (!vistas.has(k)) vistas.set(k, analisarPeca(peca, malhas));
+    peca.medidas = vistas.get(k);
   }
 }
 
@@ -165,11 +177,27 @@ const MOTIVO = {
   zona: () => "encosta na área proibida da mesa",
 };
 
-export async function converter(p, registro, esq, { centralizar }) {
+// Primeiro entram as sugestões aceitas. O jeito de imprimir parte do resultado delas.
+function escolher(p, campos, esq, aceitas, objetivo) {
+  const todas = sugerir(p, campos, esq), escolhidas = todas.filter(s => aceitas.includes(s.id));
+  const f = escolhidas.length ? Object.assign({ ...p.fonte }, ...escolhidas.map(s => s.troca)) : p.fonte, jeitos = objetivos(p, f, campos, esq);
+  return { todas, escolhidas, f, jeitos, jeito: jeitos.find(o => o.id === objetivo && o.linhas.length) };
+}
+export function sugestoes(p, registro, esq, aceitas = []) {
+  const { todas, jeitos } = escolher(p, restaurar(registro, esq).campos, esq, aceitas);
+  return { sugestoes: todas, jeitos: jeitos.map(({ perfis, ...j }) => j) };
+}
+
+export async function converter(p, registro, esq, { centralizar, aceitas = [], objetivo = null }) {
   const perfil = restaurar(registro, esq), { campos } = perfil, destino = mesa(campos);
   if (!destino) throw new ErroDeProjeto("O perfil desta impressora não informa o tamanho da mesa.");
-  const f = p.fonte, config = configurar(f, perfil, esq);
-  const avisos = [], atencao = t => avisos.push({ nivel: "atencao", texto: t }), nota = t => avisos.push({ nivel: "nota", texto: t });
+  let escolhidas = [], f = p.fonte, jeito;
+  if (aceitas.length || objetivo) {
+    ({ escolhidas, f, jeito } = escolher(p, campos, esq, aceitas, objetivo));
+    if (jeito) f = { ...f, ...jeito.troca };
+  }
+  const config = configurar(f, perfil, esq);
+  const novos = new Map(), avisos = [], atencao = t => avisos.push({ nivel: "atencao", texto: t }), nota = t => avisos.push({ nivel: "nota", texto: t });
   const pos = posicionar(p, destino, centralizar);
 
   const problemas = new Map(); // cópias iguais viram uma linha só
@@ -183,8 +211,12 @@ export async function converter(p, registro, esq, { centralizar }) {
   if (!destino.retangular) nota("A mesa não é retangular. Confira o contorno no Orca.");
   if (campos.bed_exclude_volumes && [campos.bed_exclude_volumes].flat().some(Boolean)) nota("A impressora tem volumes proibidos. Confira a posição das peças no Orca.");
   if (String(lista(f.nozzle_diameter)) !== String(lista(campos.nozzle_diameter))) {
-    atencao(`Bico ${lista(campos.nozzle_diameter).join(" / ")} mm, mas o projeto foi feito para ${lista(f.nozzle_diameter).join(" / ")} mm. Revise altura de camada e largura de linha.`);
+    if (!escolhidas.some(s => s.id === "bico")) atencao(`Bico ${lista(campos.nozzle_diameter).join(" / ")} mm, mas o projeto foi feito para ${lista(f.nozzle_diameter).join(" / ")} mm. Revise altura de camada e largura de linha.`);
   }
+  if (jeito) nota(`Jeito de imprimir: ${jeito.titulo.toLowerCase()}.`);
+  else if (objetivo) atencao("O jeito de imprimir que você escolheu não muda nada nesta impressora. Vale a configuração do autor.");
+  if (jeito?.troca.layer_height && p.zip.tem(CAMADAS)) atencao("O autor variou a altura de camada em partes da peça. Essas partes continuam como ele fez.");
+  for (const s of escolhidas) nota(`Sugestão aplicada: ${s.titulo}.`);
   const cores = lista(f.filament_colour), ids = lista(f.filament_settings_id);
   nota(cores.length > 1 ? `Escolha no Orca os seus ${cores.length} filamentos.` : "Escolha no Orca o seu filamento.");
   if (cores.some((_, i) => !ids[i])) nota("Há filamentos sem perfil de material no projeto original.");
@@ -214,6 +246,11 @@ export async function converter(p, registro, esq, { centralizar }) {
   for (const [k, v] of Object.entries(campos)) if (json(config[k]) !== json(v)) throw new ErroDeProjeto(`A configuração “${k}” da impressora seria alterada. A cópia não foi gerada.`);
 
   const troca = new Map([[PROJETO, json(config)], [MODELO, p.modelo]]);
+  if (jeito?.perfis?.length) { // camada variável: o Orca numera os objetos pela ordem em que aparecem no projeto
+    const ordem = [...new Set(p.itens.map(i => i.objeto))], linhas = new Map(jeito.perfis.map(([o, pts]) => [ordem.indexOf(o) + 1, pts.map(v => +v.toFixed(5)).join(";")]));
+    novos.set(CAMADAS, [...linhas].sort((a, b) => a[0] - b[0]).map(([n, l]) => `object_id=${n}|${l}\n`).join(""));
+    nota("A altura de camada varia ao longo da peça. Para ver ou desfazer, use “Altura de camada variável” no Orca.");
+  }
   if (p.zip.tem(POR_CAMADA)) {
     const xml = await p.zip.texto(POR_CAMADA), ed = [];
     let perdeu = false;
@@ -223,6 +260,7 @@ export async function converter(p, registro, esq, { centralizar }) {
       else ed.push([...c.abre, comAtributo(xml.slice(...c.abre), "gcode", g)]);
     }
     troca.set(POR_CAMADA, editar(xml, ed));
+    if ((jeito?.troca.layer_height || novos.size) && todos(arvore(xml)).some(no => no.nome === "layer")) atencao("O projeto tem pausa ou troca de cor em certas alturas, e a altura de camada mudou. Confira no Orca se elas continuam no lugar certo.");
     if (perdeu) atencao("G-code por camada específico da máquina original foi removido. Revise as pausas.");
   }
   for (const n of p.zip.entradas.keys()) {
@@ -256,7 +294,8 @@ export async function converter(p, registro, esq, { centralizar }) {
     else if (n === RAIZ && mudancas.length) await saida.gravarFluxo((await p.zip.fluxo(n)).pipeThrough(remendar(mudancas)), e);
     else await saida.copiar(p.zip, e);
   }
-  return { nome: nomeDeSaida(p.arquivo.name, registro.name), blob: saida.fechar("model/3mf"), avisos, movida: pos.movida, geral: pos.geral };
+  for (const [n, c] of novos) await saida.gravar(n, c);
+  return { nome: nomeDeSaida(p.arquivo.name, registro.name + (jeito ? ` (${jeito.titulo.toLowerCase()})` : "")), blob: saida.fechar("model/3mf"), avisos, movida: pos.movida, geral: pos.geral };
 }
 
 // Troca trechos por posição em um fluxo de bytes.
